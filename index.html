@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manhunt</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+  main { max-width: 480px; margin: 0 auto; padding: 16px; }
+  h1 { margin: 8px 0 16px; }
+  input, select, button { width: 100%; padding: 12px; margin: 6px 0; border-radius: 10px; border: 1px solid #444; background: #222; color: #eee; font-size: 16px; }
+  button { background: #e5484d; border: 0; font-weight: 700; }
+  button.alt { background: #2f7d4f; }
+  label { display: block; margin-top: 8px; font-size: 14px; color: #aaa; }
+  #map { height: 45vh; border-radius: 12px; margin: 8px 0; }
+  .hidden { display: none !important; }
+  li { margin: 4px 0; }
+  #status { font-size: 20px; font-weight: 700; }
+  #toast { position: fixed; left: 16px; right: 16px; bottom: 16px; background: #fff; color: #111; padding: 12px; border-radius: 10px; z-index: 2000; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Manhunt</h1>
+  <p id="gps">Location: waiting...</p>
+
+  <section id="home">
+    <input id="name" placeholder="Your name" maxlength="16">
+    <button id="create">Host a game</button>
+    <input id="code" placeholder="Game code" maxlength="4" autocapitalize="characters">
+    <button id="join" class="alt">Join game</button>
+  </section>
+
+  <section id="lobby" class="hidden">
+    <p id="hostWarn">Host: keep this screen open the whole game.</p>
+    <h2>Code: <span id="roomCode"></span></h2>
+    <div id="hostSettings">
+      <label>Game mode</label>
+      <select id="mode">
+        <option value="default">Default (jail and rescue)</option>
+        <option value="infected">Infected</option>
+      </select>
+      <label>Starting hunters</label><input id="hunters" type="number" min="1" max="20">
+      <label>Game length (minutes)</label><input id="gameMinutes" type="number" min="5" max="180">
+      <label>Head start (minutes)</label><input id="headStartMinutes" type="number" min="0" max="15">
+      <label>Ping every (minutes)</label><input id="pingMinutes" type="number" min="1" max="30">
+      <label>Each ping shows</label>
+      <select id="pingWho">
+        <option value="one">One random runner</option>
+        <option value="all">All free runners</option>
+      </select>
+      <p>Default mode: stand where you want the jail when you press Start.</p>
+      <button id="start">Start game</button>
+    </div>
+    <p id="guestInfo"></p>
+  </section>
+
+  <section id="game" class="hidden">
+    <div id="status"></div>
+    <div id="timers"></div>
+    <div id="map"></div>
+    <button id="tagged">I got tagged</button>
+    <button id="rescue" class="alt">Break out the jail</button>
+    <button id="again" class="alt">Back to lobby</button>
+  </section>
+
+  <ul id="players"></ul>
+</main>
+<div id="toast" class="hidden"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="engine.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const read = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+// Lets a phone rejoin the same game after a refresh or lost signal
+const secret = read('secret') || Math.random().toString(36).slice(2) + Date.now().toString(36);
+save('secret', secret);
+$('name').value = read('name') || '';
+
+let state = null, position = null, clockOffset = 0, toastTimer;
+let map, me, jailCircle, pingLayer, centered = false;
+
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 4000);
+}
+
+const PREFIX = 'manhunt-7q3x-';
+const peerOptions = window.PEER_OPTIONS || {};
+const listeners = {};
+let game = null, peer = null, hostLink = null, waiting = {}, nextId = 0, stepTimer;
+
+const socket = {
+  on: (name, fn) => { listeners[name] = fn; },
+  emit: (event, data = {}, reply = () => {}) => {
+    if (event === 'create') return startHost(data, reply);
+    if (game) {
+      const error = game.handle('me', event, data);
+      return reply(error ? { error } : { ok: true, code: game.room.code });
+    }
+    if (event === 'join' && (!hostLink || !hostLink.open || data.code)) return connect(data, reply);
+    if (!hostLink || !hostLink.open) return reply({ error: 'Not connected to the host' });
+    const id = ++nextId;
+    waiting[id] = reply;
+    hostLink.send({ id, event, data });
+  }
+};
+const fire = (name, value) => listeners[name] && listeners[name](value);
+
+function reset() {
+  clearInterval(stepTimer);
+  if (peer) peer.destroy();
+  game = peer = hostLink = null;
+  waiting = {};
+}
+
+function startHost(data, reply, saved) {
+  reset();
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const code = saved ? saved.code : Array.from({ length: 4 }, () => letters[Math.floor(Math.random() * 24)]).join('');
+  const links = {};
+  const current = peer = new Peer(PREFIX + code, peerOptions);
+  let opened = false;
+  current.on('open', () => {
+    if (opened) return;
+    opened = true;
+    game = createGame({
+      code, minute: window.MINUTE_MS,
+      send: (conn, type, value) => {
+        if (conn === 'me') fire(type, value);
+        else if (links[conn] && links[conn].open) links[conn].send({ type, value });
+      },
+      save: room => save('hosted', JSON.stringify({ ...room, players: [...room.players.values()] }))
+    }, saved);
+    game.handle('me', 'join', { name: data.name, secret });
+    stepTimer = setInterval(() => game.step(), 250);
+    reply({ ok: true, code });
+  });
+  current.on('connection', link => {
+    link.on('data', msg => {
+      if (!game || !msg) return;
+      links[link.connectionId] = link;
+      const error = game.handle(link.connectionId, msg.event, msg.data || {});
+      link.send({ type: 'reply', id: msg.id, value: error ? { error } : { ok: true, code } });
+    });
+    link.on('close', () => { delete links[link.connectionId]; if (game) game.drop(link.connectionId); });
+  });
+  current.on('disconnected', () => setTimeout(() => { if (peer === current && !current.destroyed) current.reconnect(); }, 2000));
+  current.on('error', e => {
+    if (opened) return;
+    // After a refresh the old code can stay taken for a little while
+    if (saved && e.type === 'unavailable-id') setTimeout(() => { if (peer === current) startHost(data, reply, saved); }, 3000);
+    else reply({ error: 'Could not start the game. Check your signal and try again.' });
+  });
+}
+
+function connect(data, reply) {
+  reset();
+  const current = peer = new Peer(peerOptions);
+  const fail = text => reply({ error: text });
+  current.on('error', e => {
+    if (peer !== current) return;
+    fail(e.type === 'peer-unavailable' ? 'No game with that code' : 'Could not connect. Try other wifi or mobile data.');
+  });
+  current.on('open', () => {
+    const link = hostLink = current.connect(PREFIX + data.code.toUpperCase(), { reliable: true });
+    link.on('open', () => {
+      const id = ++nextId;
+      waiting[id] = reply;
+      link.send({ id, event: 'join', data });
+    });
+    link.on('data', msg => {
+      if (msg.type === 'reply') { const fn = waiting[msg.id]; delete waiting[msg.id]; if (fn) fn(msg.value); }
+      else fire(msg.type, msg.value);
+    });
+    link.on('close', () => {
+      if (hostLink !== link) return;
+      toast('Lost the host. Reconnecting...');
+      setTimeout(rejoin, 3000);
+    });
+  });
+}
+
+function rejoin() {
+  const code = read('code');
+  if (!code || (hostLink && hostLink.open)) return;
+  socket.emit('join', { code, secret, name: $('name').value }, res => {
+    if (res.error) { toast(res.error + '. Retrying...'); setTimeout(rejoin, 5000); }
+    else sendLocation();
+  });
+}
+
+// Pick up where you left off after a refresh
+function resume() {
+  let saved = null;
+  try { saved = JSON.parse(read('hosted')); } catch {}
+  if (saved && saved.code === read('code')) startHost({ name: $('name').value }, r => { if (r.error) toast(r.error); else sendLocation(); }, saved);
+  else rejoin();
+}
+
+function send(event, data = {}) {
+  socket.emit(event, data, res => {
+    if (res.error) toast(res.error);
+    else if (res.code) { save('code', res.code); sendLocation(); }
+  });
+}
+
+function sendLocation() {
+  if (position && state && (game || (hostLink && hostLink.open))) socket.emit('location', position);
+}
+
+if (navigator.geolocation) {
+  navigator.geolocation.watchPosition(p => {
+    position = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
+    $('gps').textContent = `Location: on (within ${Math.round(position.accuracy)} m)`;
+    sendLocation();
+    drawMe();
+  }, () => { $('gps').textContent = 'Location is off. Allow it in your browser settings, then refresh.'; },
+  { enableHighAccuracy: true, maximumAge: 2000 });
+}
+setInterval(sendLocation, 5000);
+
+// Keep the screen awake: phones stop sending GPS when locked
+async function stayAwake() {
+  try { await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
+document.addEventListener('click', stayAwake, { once: true });
+
+$('create').onclick = () => { save('name', $('name').value); send('create', { name: $('name').value, secret }); };
+$('join').onclick = () => { save('name', $('name').value); send('join', { name: $('name').value, code: $('code').value.trim(), secret }); };
+$('start').onclick = () => send('start');
+$('tagged').onclick = () => { if (confirm('Were you really tagged?')) send('tagged'); };
+$('rescue').onclick = () => send('rescue');
+$('again').onclick = () => send('lobby');
+
+const fields = ['mode', 'hunters', 'gameMinutes', 'headStartMinutes', 'pingMinutes', 'pingWho'];
+fields.forEach(id => $(id).onchange = () =>
+  send('settings', Object.fromEntries(fields.map(f => [f, $(f).value]))));
+
+socket.on('notice', text => { toast(text); if (navigator.vibrate) navigator.vibrate(300); });
+socket.on('state', s => { state = s; clockOffset = s.now - Date.now(); render(); });
+
+function show(name) {
+  ['home', 'lobby', 'game'].forEach(id => $(id).classList.toggle('hidden', id !== name));
+}
+
+function render() {
+  const { you, phase, settings } = state;
+  show(phase === 'lobby' ? 'lobby' : 'game');
+
+  $('players').replaceChildren(...state.players.map(p => {
+    const li = document.createElement('li');
+    let text = p.name + (p.host ? ' (host)' : '');
+    if (phase !== 'lobby') text += ' - ' + (p.jailed ? 'in jail' : p.role);
+    if (!p.online) text += ' - disconnected';
+    li.textContent = text;
+    return li;
+  }));
+
+  if (phase === 'lobby') {
+    $('roomCode').textContent = state.code;
+    $('hostSettings').classList.toggle('hidden', !you.host);
+    fields.forEach(f => { $(f).value = settings[f]; });
+    $('hostWarn').classList.toggle('hidden', !you.host);
+    $('guestInfo').textContent = you.host ? '' :
+      `Waiting for the host. Mode: ${settings.mode === 'infected' ? 'Infected' : 'Default'}`;
+    return;
+  }
+
+  const playing = phase === 'playing';
+  $('status').textContent = !playing ? `${state.winner} win!`
+    : you.jailed ? 'You are in JAIL. Walk to the jail and wait.'
+    : you.role === 'hunter' ? 'You are a HUNTER' : 'You are a RUNNER. Hide!';
+  $('tagged').classList.toggle('hidden', !playing || you.role !== 'runner' || you.jailed);
+  $('rescue').classList.toggle('hidden', !playing || !state.jail || you.role !== 'runner' || you.jailed);
+  $('again').classList.toggle('hidden', playing || !you.host);
+  drawMap();
+  tick();
+}
+
+function setupMap() {
+  if (map || !window.L) return;
+  map = L.map('map').setView([0, 0], 2);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  pingLayer = L.layerGroup().addTo(map);
+}
+
+function drawMe() {
+  if (!map || !position) return;
+  const point = [position.lat, position.lng];
+  if (!me) me = L.circleMarker(point, { radius: 8, color: '#2b7fff', fillOpacity: 1 }).addTo(map).bindTooltip('You');
+  me.setLatLng(point);
+  if (!centered) { map.setView(point, 17); centered = true; }
+}
+
+function drawMap() {
+  setupMap();
+  if (!map) return;
+  map.invalidateSize();
+  drawMe();
+  if (jailCircle) { jailCircle.remove(); jailCircle = null; }
+  if (state.jail) {
+    jailCircle = L.circle([state.jail.lat, state.jail.lng], { radius: state.jail.radius, color: '#f5a623' })
+      .addTo(map).bindTooltip('Jail', { permanent: true });
+  }
+  pingLayer.clearLayers();
+  state.pings.forEach(p => {
+    const label = document.createElement('span');
+    label.textContent = `${p.name} at ${new Date(p.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    L.circleMarker([p.lat, p.lng], { radius: 10, color: '#e5484d', fillOpacity: 0.8 })
+      .addTo(pingLayer).bindTooltip(label, { permanent: true });
+  });
+}
+
+function left(time) {
+  const s = Math.max(0, Math.ceil((time - (Date.now() + clockOffset)) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function tick() {
+  if (!state || state.phase !== 'playing') { $('timers').textContent = ''; return; }
+  const headStart = state.huntStartsAt > Date.now() + clockOffset;
+  $('timers').textContent =
+    (headStart ? `Head start: ${left(state.huntStartsAt)} | ` : '') +
+    `Time left: ${left(state.endsAt)} | Next ping: ${left(state.nextPingAt)}`;
+}
+setInterval(tick, 500);
+resume();
+</script>
+</body>
+</html>
