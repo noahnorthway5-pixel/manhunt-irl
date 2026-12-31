@@ -2,98 +2,167 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manhunt</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#090e16">
+<title>Manhunt IRL</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #eee; }
-  main { max-width: 480px; margin: 0 auto; padding: 16px; }
-  h1 { margin: 8px 0 16px; }
-  input, select, button { width: 100%; padding: 12px; margin: 6px 0; border-radius: 10px; border: 1px solid #444; background: #222; color: #eee; font-size: 16px; }
-  button { background: #e5484d; border: 0; font-weight: 700; }
-  button.alt { background: #2f7d4f; }
-  label { display: block; margin-top: 8px; font-size: 14px; color: #aaa; }
-  #map { height: 45vh; border-radius: 12px; margin: 8px 0; }
-  .hidden { display: none !important; }
-  li { margin: 4px 0; }
-  #status { font-size: 20px; font-weight: 700; }
-  #toast { position: fixed; left: 16px; right: 16px; bottom: 16px; background: #fff; color: #111; padding: 12px; border-radius: 10px; z-index: 2000; text-align: center; }
+:root { --bg:#090e16; --panel:#111a27; --panel2:#172333; --line:#263548; --text:#f2f5f7; --muted:#8d9baa; --lime:#c5f45b; --red:#ff6868; --ice:#5ac8ff; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:Arial,sans-serif; min-height:100vh; }
+header { padding:18px 5%; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.logo { font-size:21px; font-weight:900; letter-spacing:2px; } .logo span { color:var(--lime); }
+.tag { font-size:12px; color:var(--muted); text-align:right; }
+.page { max-width:620px; margin:auto; padding:20px 18px; }
+h1 { font-size:30px; margin:8px 0; } h2 { font-size:19px; margin-top:0; }
+p { color:var(--muted); line-height:1.5; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:15px; padding:18px; margin:16px 0; }
+button,input,select { font:inherit; border-radius:9px; padding:12px; }
+button { width:100%; margin:5px 0; border:1px solid transparent; background:var(--lime); color:#10150b; font-weight:800; cursor:pointer; text-transform:uppercase; }
+button.ghost { background:var(--panel2); color:var(--text); border-color:var(--line); }
+button.danger { background:var(--red); color:#210707; }
+button.on { background:#263719; color:var(--text); border:2px solid var(--lime); }
+button:disabled { opacity:.45; }
+input,select { width:100%; background:#0b1420; color:var(--text); border:1px solid var(--line); margin:7px 0 12px; }
+input[type=range] { padding:0; accent-color:var(--lime); }
+label { font-size:13px; color:var(--muted); }
+#code { text-transform:uppercase; letter-spacing:.4em; }
+.hidden { display:none !important; }
+.row { display:flex; gap:10px; } .row > * { flex:1; min-width:0; }
+.big { font-size:44px; font-weight:900; letter-spacing:.3em; }
+#setupMap, #map { height:300px; border-radius:10px; margin:8px 0; isolation:isolate; }
+#map { height:52vh; margin:0; }
+.leaflet-container { background:var(--bg); }
+.leaflet-tile-pane { filter:invert(1) hue-rotate(180deg) brightness(.9) saturate(.5); }
+ul { list-style:none; padding:0; margin:0; }
+li { display:flex; justify-content:space-between; gap:10px; padding:12px; border-bottom:1px solid var(--line); }
+li span:last-child { border-radius:30px; padding:4px 9px; font-size:11px; background:#243342; color:var(--lime); }
+li span:last-child:empty { display:none; }
+.statrow { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.stat { background:var(--panel2); padding:12px; border-radius:10px; font-size:13px; color:var(--muted); }
+.stat b { display:block; font-size:22px; color:var(--text); margin-top:6px; font-variant-numeric:tabular-nums; }
+#tLeft { font-size:42px; font-weight:900; font-variant-numeric:tabular-nums; }
+#status { font-size:26px; color:var(--lime); } .hunter #status { color:var(--red); } #status.ice { color:var(--ice); }
+.notice { border-left:3px solid var(--lime); padding:12px; background:#19251b; color:#d8e7c6; border-radius:5px; font-size:13px; }
+#warn { background:var(--red); color:#210707; font-weight:800; padding:10px; border-radius:9px; margin-top:10px; text-align:center; }
+#tagged { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; touch-action:none; }
+#tagged.holding { animation:hold 1s linear forwards; }
+@keyframes hold { from { box-shadow:inset 0 0 0 0 #8f2020; } to { box-shadow:inset 640px 0 0 0 #8f2020; } }
+.dock { position:sticky; bottom:0; z-index:1000; background:var(--bg); padding:6px 0 calc(6px + env(safe-area-inset-bottom)); }
+#toast { position:fixed; left:16px; right:16px; top:12px; max-width:480px; margin:auto; background:var(--lime); color:#10150b; padding:14px; border-radius:10px; z-index:3000; text-align:center; font-weight:800; }
+footer { color:var(--muted); text-align:center; font-size:12px; padding:25px; }
 </style>
 </head>
 <body>
-<main>
-  <h1>Manhunt</h1>
-  <p id="gps">Location: waiting...</p>
+<header><div class="logo">MANHUNT<span> IRL</span></div><div class="tag" id="modeName">OUTDOOR GAME SYSTEM</div></header>
 
-  <section id="home">
-    <input id="name" placeholder="Your name" maxlength="16">
-    <button id="create">Host a game</button>
-    <input id="code" placeholder="Game code" maxlength="4" autocapitalize="characters">
-    <button id="join" class="alt">Join game</button>
-  </section>
+<section id="home" class="page">
+  <p>THE OUTDOOR TAG EXPERIENCE</p>
+  <h1>Ready to hunt?</h1>
+  <p>Create a game room or join your group's existing room.</p>
+  <label for="name">Your player name</label><input id="name" maxlength="16" placeholder="Enter your name">
+  <div class="card"><h2>Create a room</h2><button id="create">Create game</button></div>
+  <div class="card"><h2>Join a room</h2><label for="code">Room code</label><input id="code" maxlength="4" placeholder="ROOM CODE" autocapitalize="characters" autocomplete="off"><button id="join">Join game</button></div>
+  <p>Location: <span id="gps">finding you...</span></p>
+</section>
 
-  <section id="lobby" class="hidden">
-    <p id="hostWarn">Host: keep this screen open the whole game.</p>
-    <h2>Code: <span id="roomCode"></span></h2>
-    <div id="hostSettings">
-      <label>Game mode</label>
-      <select id="mode">
-        <option value="default">Default (jail and rescue)</option>
-        <option value="infected">Infected</option>
-      </select>
-      <label>Starting hunters</label><input id="hunters" type="number" min="1" max="20">
-      <label>Game length (minutes)</label><input id="gameMinutes" type="number" min="5" max="180">
-      <label>Head start (minutes)</label><input id="headStartMinutes" type="number" min="0" max="15">
-      <label>Ping every (minutes)</label><input id="pingMinutes" type="number" min="1" max="30">
-      <label>Each ping shows</label>
-      <select id="pingWho">
-        <option value="one">One random runner</option>
-        <option value="all">All free runners</option>
-      </select>
-      <p>Default mode: stand where you want the jail when you press Start.</p>
-      <button id="start">Start game</button>
+<section id="lobby" class="page hidden">
+  <p>GAME LOBBY</p>
+  <h1>Room code</h1>
+  <div class="card"><p>Share this code with your group.</p><div class="big" id="roomCode"></div><button id="copy" class="ghost">Copy code</button></div>
+  <div class="card"><h2>Players <span id="count"></span></h2><ul id="roster"></ul></div>
+  <div class="card">
+    <h2>Play area</h2>
+    <div id="areaTools">
+      <div class="row"><button id="toolCircle" class="ghost on">Circle</button><button id="toolPoly" class="ghost">Draw</button><button id="toolJail" class="ghost">Jail</button></div>
+      <p id="toolHelp"></p>
+      <div id="radiusBox"><label>Radius: <span id="radiusText">300</span> m</label><input id="radius" type="range" min="50" max="2000" step="25" value="300"></div>
+      <div class="row hidden" id="polyBox"><button id="undo" class="ghost">Undo</button><button id="clear" class="ghost">Clear</button></div>
     </div>
-    <p id="guestInfo"></p>
-  </section>
+    <div id="setupMap"></div>
+  </div>
+  <div class="card" id="hostSettings">
+    <label>Game mode</label><select id="mode"></select>
+    <p id="modeHelp"></p>
+    <div class="row"><div><label>Hunters</label><input id="hunters" type="number" min="1" max="19"></div><div><label>Length (min)</label><input id="gameMinutes" type="number" min="5" max="180"></div></div>
+    <div class="row"><div><label>Head start (min)</label><input id="headStartMinutes" type="number" min="0" max="15"></div><div><label>Ping every (min)</label><input id="pingMinutes" type="number" min="1" max="30"></div></div>
+    <div class="row"><div><label>Shrink every (min)</label><input id="shrinkMinutes" type="number" min="0" max="30"></div><div><label>Shrink by (%)</label><input id="shrinkPercent" type="number" min="5" max="40"></div></div>
+    <label>Each ping shows</label><select id="pingWho"><option value="one">One random runner</option><option value="all">All free runners</option></select>
+    <p>Host: keep this screen open the whole game.</p>
+    <button id="start">Start game</button>
+  </div>
+  <p id="guestInfo"></p>
+  <button class="ghost leave">Leave</button>
+</section>
 
-  <section id="game" class="hidden">
-    <div id="status"></div>
-    <div id="timers"></div>
-    <div id="map"></div>
-    <button id="tagged">I got tagged</button>
-    <button id="rescue" class="alt">Break out the jail</button>
-    <button id="again" class="alt">Back to lobby</button>
-  </section>
-
-  <ul id="players"></ul>
-</main>
+<section id="game" class="page hidden">
+  <div class="card">
+    <h2 id="status"></h2><div style="color:var(--muted)" id="sub"></div>
+    <p style="margin:14px 0 0;font-size:13px">TIME REMAINING</p><div id="tLeft"></div>
+    <div id="warn" class="hidden"></div>
+    <div class="row" id="hostControls"><button id="pause" class="ghost">Pause</button><button id="endGame" class="danger">End game</button></div>
+    <button id="again">Back to lobby</button>
+  </div>
+  <div class="statrow">
+    <div class="stat">Runners free<b id="runnerCount"></b></div>
+    <div class="stat">Next ping<b id="tPing"></b></div>
+    <div class="stat">Shrinks in<b id="tShrink"></b></div>
+  </div>
+  <div class="card"><h2>Game map</h2><div id="map"></div><button id="recenter" class="ghost">Find me</button></div>
+  <div class="dock">
+    <div class="hidden" id="taunts"></div>
+    <button id="tauntOpen" class="ghost">Taunt</button>
+    <button id="rescue"></button>
+    <button id="tagged" class="danger">Hold: I got tagged</button>
+  </div>
+  <div class="card"><h2>Players</h2><ul id="players"></ul></div>
+  <div class="card">
+    <h2>Safety controls</h2>
+    <div class="notice">Play only in an approved public area with adult awareness. Stay away from roads, water, and private property. Pause and regroup if anyone needs to leave or feels unsafe.</div>
+    <button id="safety" class="danger">Safety stop</button>
+    <button class="ghost leave">Leave game</button>
+  </div>
+</section>
+<footer>MANHUNT IRL · Play smart. Stay safe.</footer>
 <div id="toast" class="hidden"></div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="engine.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="engine.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const read = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-
-// Lets a phone rejoin the same game after a refresh or lost signal
 const secret = read('secret') || Math.random().toString(36).slice(2) + Date.now().toString(36);
 save('secret', secret);
 $('name').value = read('name') || '';
 
-let state = null, position = null, clockOffset = 0, toastTimer;
-let map, me, jailCircle, pingLayer, centered = false;
+const HELP = {
+  default: 'Tagged runners go to jail. A free runner can break them out.',
+  infected: 'Tagged runners become hunters.',
+  freeze: 'Tagged runners freeze on the spot until a free runner reaches them.',
+  vip: 'Runners protect a secret VIP. Tag the VIP and the hunters win.',
+  last: 'Tagged runners are out. The last one free wins.'
+};
+Object.entries(MODES).forEach(([value, text]) => $('mode').add(new Option(text, value)));
+TAUNTS.forEach((text, index) => {
+  const b = document.createElement('button');
+  b.className = 'ghost';
+  b.textContent = text;
+  b.onclick = () => { send('taunt', { index }); $('taunts').classList.add('hidden'); };
+  $('taunts').append(b);
+});
+
+let state = null, position = null, clockOffset = 0, toastTimer, screen = 'home';
 
 function toast(text) {
   $('toast').textContent = text;
   $('toast').classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 4000);
+  toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 3000);
 }
-
-const PREFIX = 'manhunt-7q3x-';
+const PREFIX = 'manhunt-v2-7q3x-';
 const peerOptions = window.PEER_OPTIONS || {};
 const listeners = {};
 let game = null, peer = null, hostLink = null, waiting = {}, nextId = 0, stepTimer;
@@ -138,7 +207,7 @@ function startHost(data, reply, saved) {
         if (conn === 'me') fire(type, value);
         else if (links[conn] && links[conn].open) links[conn].send({ type, value });
       },
-      save: room => save('hosted', JSON.stringify({ ...room, players: [...room.players.values()] }))
+      save: room => save('hosted2', JSON.stringify({ ...room, players: [...room.players.values()] }))
     }, saved);
     game.handle('me', 'join', { name: data.name, secret });
     stepTimer = setInterval(() => game.step(), 250);
@@ -201,7 +270,7 @@ function rejoin() {
 // Pick up where you left off after a refresh
 function resume() {
   let saved = null;
-  try { saved = JSON.parse(read('hosted')); } catch {}
+  try { saved = JSON.parse(read('hosted2')); } catch {}
   if (saved && saved.code === read('code')) startHost({ name: $('name').value }, r => { if (r.error) toast(r.error); else sendLocation(); }, saved);
   else rejoin();
 }
@@ -209,133 +278,240 @@ function resume() {
 function send(event, data = {}) {
   socket.emit(event, data, res => {
     if (res.error) toast(res.error);
-    else if (res.code) { save('code', res.code); sendLocation(); }
+    else if (res.code) { save('code', res.code); if (event === 'create' || event === 'join') sendLocation(); }
   });
 }
-
 function sendLocation() {
   if (position && state && (game || (hostLink && hostLink.open))) socket.emit('location', position);
 }
 
-if (navigator.geolocation) {
-  navigator.geolocation.watchPosition(p => {
-    position = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
-    $('gps').textContent = `Location: on (within ${Math.round(position.accuracy)} m)`;
-    sendLocation();
-    drawMe();
-  }, () => { $('gps').textContent = 'Location is off. Allow it in your browser settings, then refresh.'; },
-  { enableHighAccuracy: true, maximumAge: 2000 });
+/* Maps */
+const tiles = map => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+let setup, play, setupLayer, playLayer, meSetup, mePlay, centeredSetup = false, centeredPlay = false;
+let tool = 'circle', corners = [];
+const ll = p => [p.lat, p.lng];
+const WORLD = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
+
+function makeMaps() {
+  if (!window.L) return;
+  if (!setup && screen === 'lobby') {
+    setup = L.map('setupMap').setView([39, -96], 3);
+    tiles(setup);
+    setupLayer = L.layerGroup().addTo(setup);
+    setup.on('click', e => {
+      if (!state || !state.you.host) return;
+      const p = { lat: e.latlng.lat, lng: e.latlng.lng };
+      if (tool === 'jail') return send('settings', { jail: p });
+      if (tool === 'circle') return send('settings', { zone: { type: 'circle', center: p, radius: Number($('radius').value) } });
+      corners.push(p);
+      if (corners.length >= 3) send('settings', { zone: { type: 'poly', points: corners } });
+      else drawSetup();
+    });
+  }
+  if (!play && screen === 'game') {
+    play = L.map('map', { zoomControl: false }).setView([39, -96], 3);
+    tiles(play);
+    playLayer = L.layerGroup().addTo(play);
+  }
 }
-setInterval(sendLocation, 5000);
-
-// Keep the screen awake: phones stop sending GPS when locked
-async function stayAwake() {
-  try { await navigator.wakeLock.request('screen'); } catch {}
+function drawMe() {
+  if (!position) return;
+  const style = { radius: 8, color: '#fff', weight: 3, fillColor: '#2b7fff', fillOpacity: 1 };
+  if (setup) {
+    meSetup = meSetup || L.circleMarker(ll(position), style).addTo(setup);
+    meSetup.setLatLng(ll(position));
+    if (!centeredSetup) { setup.setView(ll(position), 15); centeredSetup = true; }
+  }
+  if (play) {
+    mePlay = mePlay || L.circleMarker(ll(position), style).addTo(play);
+    mePlay.setLatLng(ll(position));
+    if (!centeredPlay) { play.setView(ll(position), 17); centeredPlay = true; }
+  }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
-document.addEventListener('click', stayAwake, { once: true });
-
-$('create').onclick = () => { save('name', $('name').value); send('create', { name: $('name').value, secret }); };
-$('join').onclick = () => { save('name', $('name').value); send('join', { name: $('name').value, code: $('code').value.trim(), secret }); };
-$('start').onclick = () => send('start');
-$('tagged').onclick = () => { if (confirm('Were you really tagged?')) send('tagged'); };
-$('rescue').onclick = () => send('rescue');
-$('again').onclick = () => send('lobby');
-
-const fields = ['mode', 'hunters', 'gameMinutes', 'headStartMinutes', 'pingMinutes', 'pingWho'];
-fields.forEach(id => $(id).onchange = () =>
-  send('settings', Object.fromEntries(fields.map(f => [f, $(f).value]))));
-
-socket.on('notice', text => { toast(text); if (navigator.vibrate) navigator.vibrate(300); });
-socket.on('state', s => { state = s; clockOffset = s.now - Date.now(); render(); });
+function dot(layer, p, color, text) {
+  const m = L.circleMarker(ll(p), { radius: 10, color, fillColor: color, fillOpacity: 0.8 }).addTo(layer);
+  if (text) { const s = document.createElement('span'); s.textContent = text; m.bindTooltip(s, { permanent: true }); }
+}
+function drawArea(layer, area) {
+  L.polygon([WORLD, area.map(ll)], { stroke: false, fillColor: '#000', fillOpacity: 0.55, interactive: false }).addTo(layer);
+  L.polygon(area.map(ll), { color: '#c5f45b', weight: 3, fill: false, interactive: false }).addTo(layer);
+}
+function drawSetup() {
+  if (!setup || !state) return;
+  setup.invalidateSize();
+  setupLayer.clearLayers();
+  const { zone, jail } = state.settings;
+  if (zone) drawArea(setupLayer, zone.points);
+  if (tool === 'poly') corners.forEach(c => dot(setupLayer, c, '#c5f45b'));
+  if (jail && state.settings.mode === 'default') dot(setupLayer, jail, '#ffb020', 'Jail');
+  drawMe();
+}
+function drawPlay() {
+  if (!play) return;
+  play.invalidateSize();
+  playLayer.clearLayers();
+  if (state.area) drawArea(playLayer, state.area);
+  if (state.nextArea) L.polygon(state.nextArea.map(ll), { color: '#fff', weight: 2, dashArray: '6 8', fill: false }).addTo(playLayer);
+  if (state.jail) {
+    L.circle(ll(state.jail), { radius: state.jail.radius, color: '#ffb020' }).addTo(playLayer);
+    dot(playLayer, state.jail, '#ffb020', 'Jail');
+  }
+  state.pings.forEach(p => dot(playLayer, p, '#ff6868', p.text ? `${p.name}: ${p.text}` : p.name));
+  state.frozen.forEach(p => dot(playLayer, p, '#5ac8ff', `${p.name} (frozen)`));
+  drawMe();
+}
 
 function show(name) {
+  if (screen !== name && name === 'game') centeredPlay = false;
+  screen = name;
   ['home', 'lobby', 'game'].forEach(id => $(id).classList.toggle('hidden', id !== name));
+}
+
+const FIELDS = ['mode', 'hunters', 'gameMinutes', 'headStartMinutes', 'pingMinutes', 'shrinkMinutes', 'shrinkPercent', 'pingWho'];
+const STATUS = { jailed: 'In jail', frozen: 'Frozen', out: 'Out' };
+
+function roster(list) {
+  list.replaceChildren(...state.players.map(p => {
+    const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span');
+    a.textContent = p.name + (p.host ? ' ★' : '');
+    const info = [];
+    if (state.phase !== 'lobby') info.push(STATUS[p.status] || (p.role === 'hunter' ? 'Hunter' : 'Runner'));
+    if (p.taunts) info.push(`${p.taunts} taunts`);
+    info.push(p.online ? (state.phase === 'lobby' ? 'ready' : '') : 'offline');
+    b.textContent = info.filter(Boolean).join(' · ');
+    li.append(a, b);
+    return li;
+  }));
 }
 
 function render() {
   const { you, phase, settings } = state;
   show(phase === 'lobby' ? 'lobby' : 'game');
-
-  $('players').replaceChildren(...state.players.map(p => {
-    const li = document.createElement('li');
-    let text = p.name + (p.host ? ' (host)' : '');
-    if (phase !== 'lobby') text += ' - ' + (p.jailed ? 'in jail' : p.role);
-    if (!p.online) text += ' - disconnected';
-    li.textContent = text;
-    return li;
-  }));
-
+  $('modeName').textContent = MODES[settings.mode].toUpperCase();
+  makeMaps();
   if (phase === 'lobby') {
     $('roomCode').textContent = state.code;
+    
+    $('count').textContent = `(${state.players.length})`;
+    roster($('roster'));
     $('hostSettings').classList.toggle('hidden', !you.host);
-    fields.forEach(f => { $(f).value = settings[f]; });
-    $('hostWarn').classList.toggle('hidden', !you.host);
-    $('guestInfo').textContent = you.host ? '' :
-      `Waiting for the host. Mode: ${settings.mode === 'infected' ? 'Infected' : 'Default'}`;
+    $('areaTools').classList.toggle('hidden', !you.host);
+    FIELDS.forEach(f => { if (document.activeElement !== $(f)) $(f).value = settings[f]; });
+    $('modeHelp').textContent = HELP[settings.mode];
+    $('toolJail').classList.toggle('hidden', settings.mode !== 'default');
+    if (tool === 'jail' && settings.mode !== 'default') pickTool('circle');
+    $('guestInfo').textContent = you.host ? '' : `${HELP[settings.mode]} Waiting for the host to start.`;
+    drawSetup();
     return;
   }
-
-  const playing = phase === 'playing';
-  $('status').textContent = !playing ? `${state.winner} win!`
-    : you.jailed ? 'You are in JAIL. Walk to the jail and wait.'
-    : you.role === 'hunter' ? 'You are a HUNTER' : 'You are a RUNNER. Hide!';
-  $('tagged').classList.toggle('hidden', !playing || you.role !== 'runner' || you.jailed);
-  $('rescue').classList.toggle('hidden', !playing || !state.jail || you.role !== 'runner' || you.jailed);
+  const playing = phase === 'playing', free = you.status === 'free', runner = you.role === 'runner';
+  $('game').classList.toggle('hunter', !runner);
+  $('status').textContent = !playing ? state.winner : !free ? { jailed: 'You are in jail', frozen: 'You are frozen', out: 'You are out' }[you.status] : runner ? 'You are a runner' : 'You are a hunter';
+  $('status').classList.toggle('ice', you.status === 'frozen');
+  $('sub').textContent = !playing ? (state.vip ? `The VIP was ${state.vip}` : '') : state.vip ? `VIP: ${state.vip === you.name ? 'you! Stay hidden' : state.vip}` : you.status === 'frozen' ? 'Stay where you are until a runner reaches you' : MODES[settings.mode];
+  const canAct = playing && runner && free && !state.paused;
+  $('runnerCount').textContent = state.players.filter(p => p.role === 'runner' && p.status === 'free').length;
+  $('hostControls').classList.toggle('hidden', !playing || !you.host);
+  $('pause').textContent = state.paused ? 'Resume' : 'Pause';
+  $('safety').classList.toggle('hidden', !playing || !!state.paused);
+  if (state.paused) $('sub').textContent = 'PAUSED. Regroup and make sure everyone is safe.';
+  $('tagged').classList.toggle('hidden', !canAct);
+  $('tauntOpen').classList.toggle('hidden', !canAct);
+  if (!canAct) $('taunts').classList.add('hidden');
+  $('rescue').classList.toggle('hidden', !canAct || !['default', 'freeze'].includes(settings.mode));
+  $('rescue').textContent = settings.mode === 'freeze' ? 'Unfreeze' : 'Break out the jail';
   $('again').classList.toggle('hidden', playing || !you.host);
-  drawMap();
+  roster($('players'));
+  drawPlay();
   tick();
 }
 
-function setupMap() {
-  if (map || !window.L) return;
-  map = L.map('map').setView([0, 0], 2);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
-  }).addTo(map);
-  pingLayer = L.layerGroup().addTo(map);
-}
-
-function drawMe() {
-  if (!map || !position) return;
-  const point = [position.lat, position.lng];
-  if (!me) me = L.circleMarker(point, { radius: 8, color: '#2b7fff', fillOpacity: 1 }).addTo(map).bindTooltip('You');
-  me.setLatLng(point);
-  if (!centered) { map.setView(point, 17); centered = true; }
-}
-
-function drawMap() {
-  setupMap();
-  if (!map) return;
-  map.invalidateSize();
-  drawMe();
-  if (jailCircle) { jailCircle.remove(); jailCircle = null; }
-  if (state.jail) {
-    jailCircle = L.circle([state.jail.lat, state.jail.lng], { radius: state.jail.radius, color: '#f5a623' })
-      .addTo(map).bindTooltip('Jail', { permanent: true });
-  }
-  pingLayer.clearLayers();
-  state.pings.forEach(p => {
-    const label = document.createElement('span');
-    label.textContent = `${p.name} at ${new Date(p.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-    L.circleMarker([p.lat, p.lng], { radius: 10, color: '#e5484d', fillOpacity: 0.8 })
-      .addTo(pingLayer).bindTooltip(label, { permanent: true });
-  });
-}
-
 function left(time) {
-  const s = Math.max(0, Math.ceil((time - (Date.now() + clockOffset)) / 1000));
+  if (!time) return '-';
+  const s = Math.max(0, Math.ceil((time - (state.paused || Date.now() + clockOffset)) / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
-
 function tick() {
-  if (!state || state.phase !== 'playing') { $('timers').textContent = ''; return; }
-  const headStart = state.huntStartsAt > Date.now() + clockOffset;
-  $('timers').textContent =
-    (headStart ? `Head start: ${left(state.huntStartsAt)} | ` : '') +
-    `Time left: ${left(state.endsAt)} | Next ping: ${left(state.nextPingAt)}`;
+  if (!state || state.phase === 'lobby') return;
+  const playing = state.phase === 'playing';
+  $('tLeft').textContent = playing ? left(state.endsAt) : '-';
+  $('tPing').textContent = playing ? left(state.nextPingAt) : '-';
+  $('tShrink').textContent = playing ? left(state.nextShrinkAt) : '-';
+  const head = playing && state.huntStartsAt > Date.now() + clockOffset;
+  const warning = !playing ? '' : state.you.outside ? 'OUT OF BOUNDS. Get back inside!' : head ? `Head start ${left(state.huntStartsAt)}` : '';
+  $('warn').textContent = warning;
+  $('warn').classList.toggle('hidden', !warning);
+  const wait = Math.ceil((state.you.tauntAt + 60000 - Date.now() - clockOffset) / 1000);
+  $('tauntOpen').disabled = wait > 0;
+  $('tauntOpen').textContent = wait > 0 ? `Taunt in ${wait}s` : 'Taunt (shows your location)';
 }
 setInterval(tick, 500);
+
+/* Buttons */
+function pickTool(name) {
+  tool = name;
+  for (const [id, key] of [['toolCircle', 'circle'], ['toolPoly', 'poly'], ['toolJail', 'jail']]) $(id).classList.toggle('on', key === name);
+  $('radiusBox').classList.toggle('hidden', name !== 'circle');
+  $('polyBox').classList.toggle('hidden', name !== 'poly');
+  $('toolHelp').textContent = { circle: 'Tap the map to place the centre.', poly: 'Tap each corner of your area (3 or more).', jail: 'Tap inside the area to place the jail.' }[name];
+  drawSetup();
+}
+pickTool('circle');
+$('toolCircle').onclick = () => pickTool('circle');
+$('toolPoly').onclick = () => { corners = []; pickTool('poly'); };
+$('toolJail').onclick = () => pickTool('jail');
+$('undo').onclick = () => { corners.pop(); send('settings', { zone: corners.length >= 3 ? { type: 'poly', points: corners } : null }); };
+$('clear').onclick = () => { corners = []; send('settings', { zone: null }); };
+$('radius').oninput = () => { $('radiusText').textContent = $('radius').value; };
+$('radius').onchange = () => {
+  const z = state.settings.zone, center = z && z.type === 'circle' ? z.center : position;
+  if (center) send('settings', { zone: { type: 'circle', center, radius: Number($('radius').value) } });
+};
+FIELDS.forEach(f => { $(f).onchange = () => send('settings', { [f]: $(f).value }); });
+$('create').onclick = () => { save('name', $('name').value); send('create', { name: $('name').value, secret }); };
+$('join').onclick = () => {
+  const code = $('code').value.trim();
+  if (code.length !== 4) return toast('Enter the four letter code');
+  save('name', $('name').value);
+  send('join', { name: $('name').value, code, secret });
+};
+$('start').onclick = () => send('start');
+$('rescue').onclick = () => send('rescue');
+$('again').onclick = () => send('lobby');
+$('tauntOpen').onclick = () => $('taunts').classList.toggle('hidden');
+$('pause').onclick = () => send('pause', { on: !state.paused });
+$('safety').onclick = () => send('pause', { on: true });
+$('endGame').onclick = () => { if (confirm('End the game for everyone?')) send('finish'); };
+$('copy').onclick = () => { navigator.clipboard?.writeText(state.code); toast('Code copied'); };
+$('recenter').onclick = () => { if (play && position) play.setView(ll(position), 17); };
+let holdTimer;
+const release = () => { clearTimeout(holdTimer); $('tagged').classList.remove('holding'); };
+$('tagged').onpointerdown = () => {
+  release();
+  $('tagged').classList.add('holding');
+  holdTimer = setTimeout(() => { release(); send('tagged'); }, 1000);
+};
+['pointerup', 'pointerleave', 'pointercancel'].forEach(e => $('tagged').addEventListener(e, release));
+$('tagged').oncontextmenu = e => e.preventDefault();
+document.querySelectorAll('.leave').forEach(b => {
+  b.onclick = () => { if (confirm('Leave this game? If you are the host, it ends for everyone.')) { save('code', ''); save('hosted2', ''); location.reload(); } };
+});
+
+socket.on('notice', text => { toast(text); if (navigator.vibrate) navigator.vibrate(300); });
+socket.on('state', s => { state = s; clockOffset = s.now - Date.now(); render(); });
+
+if (navigator.geolocation) {
+  navigator.geolocation.watchPosition(p => {
+    position = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
+    $('gps').textContent = `ready to play (within ${Math.round(position.accuracy)} m)`;
+    sendLocation();
+    drawMe();
+  }, () => { $('gps').textContent = 'location off. Allow it, then refresh.'; }, { enableHighAccuracy: true, maximumAge: 2000 });
+}
+setInterval(sendLocation, 5000);
+async function stayAwake() { try { await navigator.wakeLock.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
+document.addEventListener('click', stayAwake, { once: true });
 resume();
 </script>
 </body>
